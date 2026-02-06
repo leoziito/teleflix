@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<title>TMDB → Telegram Pro</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+
+<style>
+body {
+  font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+  background:#0f0f0f;
+  color:#fff;
+  padding:20px;
+}
+input, textarea, select, button {
+  width:100%;
+  padding:12px;
+  margin-top:10px;
+  border-radius:8px;
+  border:none;
+  font-size:16px;
+}
+button {
+  background:#e50914;
+  color:#fff;
+  font-weight:bold;
+}
+img {
+  width:100%;
+  border-radius:12px;
+  margin-top:15px;
+}
+textarea {
+  height:260px;
+}
+.section {
+  margin-top:20px;
+  padding-top:10px;
+  border-top:1px solid #333;
+}
+.small {
+  font-size:14px;
+  color:#bbb;
+}
+</style>
+</head>
+
+<body>
+
+<h2>🎬 TMDB → Telegram (Pro)</h2>
+
+<select id="tipo">
+  <option value="movie">🎬 Filme</option>
+  <option value="tv">📺 Série</option>
+</select>
+
+<input id="tituloBusca" placeholder="Digite o nome do filme ou série">
+<button onclick="buscar()">Buscar no TMDB</button>
+
+<img id="poster" style="display:none">
+
+<div class="section">
+<select id="qualidade">
+  <option>HD</option>
+  <option>Full HD</option>
+  <option>4K</option>
+</select>
+
+<select id="idioma">
+  <option>Dublado</option>
+  <option>Legendado</option>
+  <option>Dublado + Legendado</option>
+</select>
+</div>
+
+<div class="section" id="serieCampos" style="display:none">
+<input id="temporada" placeholder="Temporada (ex: 1)">
+<input id="episodios" placeholder="Episódios (ex: 1-10 ou 1,2,3)">
+<select id="modoSerie">
+  <option value="episodios">🎞️ Episódios individuais</option>
+  <option value="temporada">📦 Temporada completa</option>
+</select>
+</div>
+
+<textarea id="resultado" placeholder="Legenda aparecerá aqui..."></textarea>
+
+<button onclick="copiarLegenda()">📋 Copiar legenda</button>
+<button onclick="copiarTudo()">📋 Copiar tudo</button>
+
+<div class="section">
+<h3>▶️ Links MP4</h3>
+<textarea id="mp4" placeholder="Cole os links MP4 (um por linha)"></textarea>
+<button onclick="copiarMP4()">📋 Copiar links MP4</button>
+<p class="small">
+• Para episódios: 1 link por episódio<br>
+• Para temporada completa: 1 link só
+</p>
+</div>
+
+<script>
+const API_KEY = "d0f7e2c414b1efff7b000ae9b681ed1b";
+
+document.getElementById("tipo").addEventListener("change", e => {
+  document.getElementById("serieCampos").style.display =
+    e.target.value === "tv" ? "block" : "none";
+});
+
+let dadosGlobais = {};
+
+async function buscar() {
+  const nome = document.getElementById("tituloBusca").value;
+  const tipo = document.getElementById("tipo").value;
+  if (!nome) return alert("Digite o nome");
+
+  const search = await fetch(
+    `https://api.themoviedb.org/3/search/${tipo}?api_key=${API_KEY}&language=pt-BR&query=${encodeURIComponent(nome)}`
+  ).then(r => r.json());
+
+  if (!search.results.length) return alert("Não encontrado");
+
+  const item = search.results[0];
+
+  const detalhes = await fetch(
+    `https://api.themoviedb.org/3/${tipo}/${item.id}?api_key=${API_KEY}&language=pt-BR`
+  ).then(r => r.json());
+
+  dadosGlobais = { item, detalhes };
+
+  gerarLegenda();
+}
+
+function gerarLegenda() {
+  const { item, detalhes } = dadosGlobais;
+  const tipo = document.getElementById("tipo").value;
+  const qualidade = document.getElementById("qualidade").value;
+  const idioma = document.getElementById("idioma").value;
+  const generos = detalhes.genres.map(g => g.name).join(" • ");
+  const ano = (item.release_date || item.first_air_date || "").slice(0,4);
+
+  let blocoSerie = "";
+  let hashtagsExtras = "";
+
+  if (tipo === "tv") {
+    const temp = document.getElementById("temporada").value || "1";
+    const eps = document.getElementById("episodios").value || "";
+    const modo = document.getElementById("modoSerie").value;
+
+    if (modo === "temporada") {
+      blocoSerie = `📺 Temporada ${temp} completa`;
+      hashtagsExtras = ` #temporada${temp}`;
+    } else {
+      blocoSerie = `📺 Temporada ${temp}\n🎞️ Episódios: ${eps}`;
+      hashtagsExtras = ` #temporada${temp}`;
+    }
+  }
+
+  const hashtags = gerarHashtags(item.title || item.name, generos, ano, idioma, qualidade) + hashtagsExtras;
+
+  const legenda =
+`🎬 ${item.title || item.name} (${ano})
+
+⭐ Nota: ${item.vote_average.toFixed(1)}
+🎭 Gênero: ${generos}
+
+📀 Qualidade: ${qualidade}
+🗣️ Idioma: ${idioma}
+${blocoSerie}
+
+🧾 Sinopse:
+${item.overview}
+
+▶️ Assista abaixo 👇
+
+${hashtags}
+`;
+
+  document.getElementById("resultado").value = legenda;
+
+  if (item.poster_path) {
+    const img = document.getElementById("poster");
+    img.src = `https://image.tmdb.org/t/p/w500${item.poster_path}`;
+    img.style.display = "block";
+  }
+}
+
+function gerarHashtags(titulo, generos, ano, idioma, qualidade) {
+  const base = titulo.replace(/\s+/g,"").toLowerCase();
+  const gens = generos.split(" • ").map(g => "#"+g.toLowerCase().replace(/\s+/g,"")).join(" ");
+  return `#${base} ${gens} #${ano} #${idioma.toLowerCase().replace(/\s+/g,"")} #${qualidade.toLowerCase().replace(/\s+/g,"")}`;
+}
+
+function copiarLegenda() {
+  navigator.clipboard.writeText(document.getElementById("resultado").value);
+  alert("Legenda copiada ✅");
+}
+
+function copiarMP4() {
+  navigator.clipboard.writeText(document.getElementById("mp4").value);
+  alert("Links MP4 copiados 🎥");
+}
+
+function copiarTudo() {
+  const texto =
+document.getElementById("resultado").value +
+"\n\n▶️ LINKS MP4:\n" +
+document.getElementById("mp4").value;
+  navigator.clipboard.writeText(texto);
+  alert("Tudo copiado 📋");
+}
+</script>
+
+</body>
+</html>
